@@ -623,17 +623,38 @@ static int LEControl5v( void * d, int bOn )
 	return 0;
 }
 
-// Official unbrick unreliable on x-series devices.
-/*
+// The LinkE's own erase-by-power-off: 81 0d 01 0f <family>. The LinkE cuts
+// target power and erases main flash at power-up without halting the core, so
+// it reaches firmware that turns SWIO into a GPIO at once or sleeps with SWD
+// off, which a power-cycle halt (-H) cannot. The family byte must match the
+// chip: upstream sent 0x09 (CH32V003) for every chip. Default CH32V00x.
+// On a CH32V002 (LinkE 2.14-2.18) it answered 82 0d 01 0f in about 0.45 s and
+// left the boot area and option bytes unchanged (riscy-probe docs/findings.md).
 static int LEUnbrick( void * d )
 {
-	printf( "Sending unbrick\n" );
 	libusb_device_handle * dev = ((struct LinkEProgrammerStruct*)d)->devh;
-	wch_link_command( (libusb_device_handle *)dev, "\x81\x0d\x01\x0f\x09", 5, 0, 0, 0 );
-	printf( "Done unbrick\n" );
+	struct InternalState * iss = (struct InternalState*)(((struct ProgrammerStructBase*)d)->internal);
+	uint8_t family = iss->unbrick_family ? iss->unbrick_family : CHIP_CH32V00x;
+	uint8_t req[5] = { 0x81, 0x0d, 0x01, 0x0f, family };
+	uint8_t reply[64];
+	int transferred = 0;
+	int status;
+
+	printf( "Erasing by power off (LinkE, family 0x%02x)\n", family );
+	fflush( stdout );
+	status = libusb_bulk_transfer( dev, 0x01, req, sizeof( req ), &transferred, WCHTIMEOUT );
+	if( !status )
+		status = libusb_bulk_transfer( dev, 0x81, reply, sizeof( reply ), &transferred, 15000 );
+	if( status || transferred < 4 || reply[0] != 0x82 || reply[1] != 0x0d || reply[3] != 0x0f )
+	{
+		fprintf( stderr, "Erase by power off failed (usb %d, %d bytes", status, transferred );
+		for( int i = 0; i < transferred && i < 8; i++ ) fprintf( stderr, " %02x", reply[i] );
+		fprintf( stderr, ")\n" );
+		return -6;
+	}
+	printf( "Erased (main flash; boot area and option bytes kept)\n" );
 	return 0;
 }
-*/
 
 static int LEConfigureNRSTAsGPIO( void * d, int one_if_yes_gpio )
 {
@@ -712,7 +733,7 @@ void * TryInit_WCHLinkE(const init_hints_t * hints)
 	MCF.SetupInterface = LESetupInterface;
 	MCF.Control3v3 = LEControl3v3;
 	MCF.Control5v = LEControl5v;
-	//MCF.Unbrick = LEUnbrick; // 
+	MCF.Unbrick = LEUnbrick;
 	MCF.ConfigureNRSTAsGPIO = LEConfigureNRSTAsGPIO;
 	MCF.ConfigureReadProtection = LEConfigureReadProtection;
 

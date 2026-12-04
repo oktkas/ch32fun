@@ -309,11 +309,27 @@ keep_going:
 				}
 				break;
 			case 'u':
+			{
+				// Optional family: -u v003, -u v00x, -u x03x or a number.
+				if( argchar[2] == 0 && iarg + 1 < argc && argv[iarg+1][0] != '-' )
+				{
+					const char * f = argv[++iarg];
+					argchar = 0; // Stop advancing
+					if( strcmp( f, "v003" ) == 0 ) iss->unbrick_family = CHIP_CH32V003;
+					else if( strcmp( f, "v00x" ) == 0 ) iss->unbrick_family = CHIP_CH32V00x;
+					else if( strcmp( f, "x03x" ) == 0 ) iss->unbrick_family = CHIP_CH32X03x;
+					else iss->unbrick_family = SimpleReadNumberInt( f, 0 );
+					if( !iss->unbrick_family ) goto help;
+				}
 				if( MCF.Unbrick && MCF.Control3v3 )
-					MCF.Unbrick( dev );
+				{
+					if( MCF.Unbrick( dev ) == -6 )
+						return -6;
+				}
 				else
 					goto unimplemented;
 				break;
+			}
 			case 'H':
 				if( !MCF.Control3v3 )
 					goto unimplemented;
@@ -1114,7 +1130,8 @@ help:
 	fprintf( stderr, " -c [serial port for Ardulink, try /dev/ttyACM0 or COM11 etc] or [VID+PID of USB for b003boot, try 0x1209b003]\n" );
 	fprintf( stderr, " -C [specified programmer, eg. b003boot, ardulink, esp32s2chfun, funprog, isp, linke]\n" );
 	fprintf( stderr, " -l [programmer USB serial; omit for default device selection]\n" );
-	fprintf( stderr, " -u Clear all code flash - by power off (also can unbrick)\n" );
+	fprintf( stderr, " -u [family] Clear all code flash - by power off (also can unbrick); on a LinkE\n" );
+	fprintf( stderr, "    its own erase by power off, family v003, v00x (default) or x03x\n" );
 	fprintf( stderr, " -H Power-cycle the target and halt it at boot, without erasing\n" );
 	fprintf( stderr, " -a Reboot into Halt\n" );
 	fprintf( stderr, " -A Go into Halt without reboot\n" );
