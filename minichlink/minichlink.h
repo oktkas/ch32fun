@@ -197,6 +197,7 @@ struct InternalState
 	uint32_t clock_set;
 	uint8_t init_skip;
 	uint8_t debugger;
+	enum RiscVChip unbrick_family; // -u [family]; 0 = programmer's default
 };
 
 
